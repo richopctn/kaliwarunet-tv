@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0f17">
+  <meta name="description" content="kaliwarunet TV - website streaming TV online">
+  <title>kaliwarunet TV</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0f17'/%3E%3Ctext x='32' y='44' font-size='38' font-family='Arial' font-weight='bold' text-anchor='middle' fill='%2338bdf8'%3EK%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">K</span>
+      <div class="brand-text">
+        <strong>kaliwarunet <span>TV</span></strong>
+        <small>Streaming langsung, kapan saja</small>
+      </div>
+    </div>
+
+    <div class="top-actions">
+      <div class="search-wrap">
+        <span class="search-icon">⌕</span>
+        <input id="search" type="search" placeholder="Cari channel atau grup..." autocomplete="off" spellcheck="false">
+      </div>
+      <button id="btn-fav" class="icon-btn" title="Lihat favorit" aria-label="Lihat favorit">★</button>
+      <button id="btn-settings" class="icon-btn" title="Pengaturan" aria-label="Pengaturan">⚙</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar" aria-label="Daftar channel">
+      <div class="sidebar-head">
+        <span id="channel-count">Memuat playlist...</span>
+        <button id="btn-reload" class="mini-btn" title="Muat ulang playlist">↻</button>
+      </div>
+      <div class="filter-row" id="filter-row" hidden>
+        <button class="chip active" data-filter="all">Semua</button>
+        <button class="chip" data-filter="fav">★ Favorit</button>
+      </div>
+      <div id="groups" class="groups"></div>
+    </aside>
+
+    <main class="main">
+      <section class="player-section">
+        <div class="video-shell">
+          <video id="video" controls playsinline preload="metadata" crossorigin="anonymous"></video>
+          <div id="overlay" class="overlay">
+            <div class="overlay-inner">
+              <div class="overlay-logo">K</div>
+              <h2>kaliwarunet TV</h2>
+              <p>Pilih channel dari daftar di sebelah kiri untuk mulai menonton.</p>
+            </div>
+          </div>
+          <div id="buffering" class="buffering" hidden>⏳ Memuat stream...</div>
+        </div>
+
+        <div class="player-bar">
+          <div class="now-playing">
+            <img id="now-logo" alt="" hidden>
+            <div>
+              <h1 id="now-title">Belum ada channel dipilih</h1>
+              <p id="now-meta">Semua channel tersedia di sidebar</p>
+            </div>
+          </div>
+          <div class="player-actions">
+            <button id="btn-fav-current" class="action-btn" title="Tambah ke favorit">☆</button>
+            <button id="btn-vlc" class="action-btn" title="Buka di VLC">VLC</button>
+            <button id="btn-copy" class="action-btn" title="Salin URL stream">Salin URL</button>
+            <button id="btn-full" class="action-btn" title="Layar penuh">⛶</button>
+          </div>
+        </div>
+
+        <div id="notice" class="notice" hidden></div>
+
+        <footer class="footer">
+          <span>kaliwarunet TV</span>
+          <span class="dot">•</span>
+          <span>Playlist: <b id="playlist-name">playlist.m3u</b></span>
+          <span class="dot">•</span>
+          <span>Proxy: <b id="proxy-status">tidak aktif</b></span>
+        </footer>
+      </section>
+    </main>
+  </div>
+
+  <div id="settings-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="settings-title">Pengaturan</h2>
+        <button id="btn-close-settings" class="icon-btn" aria-label="Tutup">✕</button>
+      </div>
+
+      <label class="field">
+        <span>URL Cloudflare Worker</span>
+        <input id="proxy-base" type="url" placeholder="https://nama-worker.username.workers.dev" spellcheck="false">
+        <small>Dipakai untuk menambahkan User-Agent/Referer dan mengatasi CORS. Kosongkan jika tidak pakai proxy.</small>
+      </label>
+
+      <label class="switch-row">
+        <input id="proxy-enabled" type="checkbox" checked>
+        <span>Gunakan proxy untuk semua channel</span>
+      </label>
+
+      <label class="field">
+        <span>URL playlist (.m3u)</span>
+        <input id="playlist-url" type="text" value="playlist.m3u" spellcheck="false">
+        <small>Bisa berisi URL lain, tapi harus mengizinkan CORS.</small>
+      </label>
+
+      <div class="modal-actions">
+        <button id="btn-save-settings" class="primary">Simpan</button>
+        <button id="btn-reset-settings" class="ghost">Reset</button>
+      </div>
+      <p class="modal-note">Pengaturan disimpan di browser ini saja (localStorage).</p>
+    </div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="hls.min.js"></script>
+  <script src="dash.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
