@@ -49,6 +49,14 @@
   /* -------------------------------------------------- DASH / DRM helpers */
   function isDash(ch) { return /\.mpd($|\?)/i.test(ch && ch.url || ''); }
 
+  // Link .ts / tanpa ekstensi adalah MPEG-TS mentah. Browser & WebView tidak
+  // bisa memutarnya langsung; hanya pemutar seperti VLC/ExoPlayer TS yang bisa.
+  function isRawTs(ch) {
+    var u = String((ch && ch.url) || '').split(/[?#]/)[0];
+    return /\.ts$/i.test(u) ||
+      !/\.(m3u8|mpd|mp4|m4v|mkv|avi|webm|flv)$/i.test(u);
+  }
+
   function toHex(value) {
     var s = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
     while (s.length % 4) s += '=';
@@ -297,7 +305,8 @@
 
         var name = document.createElement('span');
         name.className = 'name';
-        name.textContent = item.ch.name + (isDash(item.ch) ? ' • DASH' : '');
+        name.textContent = item.ch.name +
+          (isDash(item.ch) ? ' • DASH' : (isRawTs(item.ch) ? ' • TS' : ''));
 
         var favDot = document.createElement('span');
         favDot.className = 'fav-dot';
@@ -412,6 +421,13 @@
     var url = playerURL(ch);
     log('play', ch.name, url);
 
+    if (isRawTs(ch)) {
+      $('buffering').hidden = true;
+      showNotice('Sumber channel ini berformat TS mentah, tidak bisa diputar di browser/WebView. ' +
+        'Gunakan aplikasi VLC/ExoPlayer atau cari sumber HLS. (Bukan masalah Worker.)');
+      return;
+    }
+
     if (isDash(ch)) {
       if (!window.dashjs) {
         $('buffering').hidden = true;
@@ -450,7 +466,8 @@
         $('buffering').hidden = true;
         if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
           if (!tryFallback(ch)) {
-            showNotice('Gagal memuat stream. Cek koneksi / URL Worker di menu ⚙ Pengaturan.');
+            showNotice('Gagal memuat stream. Bisa jadi sumber channel mati/terbatas, ' +
+              'bukan Worker. Coba channel lain atau buka di VLC.');
           }
         } else if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
           showNotice('Media error. Mencoba pulihkan...', true);
