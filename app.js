@@ -46,6 +46,81 @@
   }
   function clearNotice() { $('notice').hidden = true; }
 
+  /* -------------------------------------------------- DASH / DRM helpers */
+  function isDash(ch) { return /\.mpd($|\?)/i.test(ch && ch.url || ''); }
+
+  function toHex(value) {
+    var s = String(value || '').replace(/-/g, '+').replace(/_/g, '/');
+    while (s.length % 4) s += '=';
+    try {
+      var bin = atob(s);
+      var out = '';
+      for (var i = 0; i < bin.length; i++) {
+        out += ('0' + bin.charCodeAt(i).toString(16)).slice(-2);
+      }
+      return out;
+    } catch (e) {
+      return String(value || '');
+    }
+  }
+
+  // Kunci ClearKey dari #KODIPROP:inputstream.adaptive.license_key
+  function clearKeys(ch) {
+    var raw = ch && ch.opts && ch.opts.licenseKey;
+    var type = ch && ch.opts && ch.opts.licenseType || '';
+    if (!raw || !/clearkey/i.test(type)) return null;
+
+    var keys = {};
+    if (raw.charAt(0) === '{') {
+      try {
+        var obj = JSON.parse(raw);
+        (obj.keys || []).forEach(function (k) {
+          if (k && k.kid && k.k) keys[toHex(k.kid)] = toHex(k.k);
+        });
+      } catch (e) { return null; }
+    } else {
+      var parts = raw.split(':');
+      if (parts.length >= 2) keys[toHex(parts[0].trim())] = toHex(parts[1].trim());
+    }
+    return Object.keys(keys).length ? keys : null;
+  }
+
+  // Cek apakah MPD benar-benar punya proteksi (bukan menebak dari pesan error).
+  function checkDrm(ch) {
+    var hinted = /widevine|playready|clearkey/i.test(ch.opts.licenseType || '') ||
+      /(^|\/)cenc\.mpd(\?|$)/i.test(ch.url) || /drm/i.test(ch.group || '');
+
+    return new Promise(function (resolve) {
+      var probe = playerURL(ch);
+      var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      var settled = false;
+      var timer = null;
+
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        if (timer) clearTimeout(timer);
+        resolve(value);
+      }
+
+      if (ctrl) timer = setTimeout(function () { ctrl.abort(); }, 5000);
+      fetch(probe, ctrl ? { signal: ctrl.signal, cache: 'no-store' } : { cache: 'no-store' })
+        .then(function (r) { return r.ok ? r.text() : null; })
+        .then(function (text) {
+          if (!text || !/<MPD\b/i.test(text)) return finish(hinted ? true : null);
+          var pssh = /<cenc:pssh\b/i.test(text) || /<dashif:Laurl\b|licenseUrl=/i.test(text);
+          var protection = /<ContentProtection\b/i.test(text);
+          finish(pssh || (protection && !clearKeys(ch)));
+        })
+        .catch(function () { finish(hinted ? true : null); });
+    });
+  }
+
+  function drmNotice() {
+    return 'Channel ini dilindungi DRM (Widevine/PlayReady). Browser tidak bisa memutarnya tanpa lisensi resmi. ' +
+      'Silakan buka aplikasi resmi layanan tersebut (mis. Vidio / Vision+ / aplikasi TV yang bersangkutan).';
+  }
+
   /* -------------------------------------------------- M3U parser */
   function parseM3U(text) {
     var out = [];
@@ -86,6 +161,21 @@
         if (key === 'http-user-agent' || key === 'user-agent') cur.opts.userAgent = val;
         else if (key.indexOf('http-referer') === 0 || key === 'referer') cur.opts.referer = val;
         else if (key === 'http-origin' || key === 'origin') cur.opts.origin = val;
+        return;
+      }
+
+      if (line.indexOf('#KODIPROP:') === 0) {
+        if (!cur) return;
+        var prop = line.slice(10);
+        var eq = prop.indexOf('=');
+        if (eq === -1) return;
+        var pkey = prop.slice(0, eq).trim().toLowerCase();
+        var pval = prop.slice(eq + 1).trim();
+        if (pkey === 'inputstream.adaptive.license_type' || pkey === 'license_type') {
+          cur.opts.licenseType = pval;
+        } else if (pkey.indexOf('license_key') !== -1) {
+          cur.opts.licenseKey = pval;
+        }
         return;
       }
 
@@ -139,6 +229,7 @@
 
     channels.forEach(function (ch, index) {
       if (favOnly && !isFav(ch)) return;
+      if (state.filter === 'hls' && isDash(ch)) return;
       if (q && (ch.name + ' ' + ch.group).toLowerCase().indexOf(q) === -1) return;
       if (!grouped.has(ch.group)) grouped.set(ch.group, []);
       grouped.get(ch.group).push({ ch: ch, index: index });
@@ -188,7 +279,8 @@
         if (item.index === state.current) btn.classList.add('active');
         if (isFav(item.ch)) btn.classList.add('is-fav');
         btn.setAttribute('data-index', String(item.index));
-        btn.title = item.ch.name + (item.ch.opts.userAgent ? ' (butuh header)' : '');
+        btn.title = item.ch.name + (item.ch.opts.userAgent ? ' (butuh header)' : '') +
+          (isDash(item.ch) ? ' (DASH - bisa pakai DRM)' : '');
 
         var thumb = document.createElement('span');
         thumb.className = 'thumb';
@@ -205,7 +297,7 @@
 
         var name = document.createElement('span');
         name.className = 'name';
-        name.textContent = item.ch.name;
+        name.textContent = item.ch.name + (isDash(item.ch) ? ' • DASH' : '');
 
         var favDot = document.createElement('span');
         favDot.className = 'fav-dot';
@@ -265,6 +357,37 @@
     return false;
   }
 
+  function startDash(ch, url) {
+    dashPlayer = dashjs.MediaPlayer().create();
+
+    var keys = clearKeys(ch);
+    if (keys && typeof dashPlayer.setProtectionData === 'function') {
+      log('clearkey', keys);
+      dashPlayer.setProtectionData({ clearkeys: keys });
+    }
+
+    dashPlayer.initialize(video, url, false);
+
+    // Beri batas waktu agar layar tidak terus "buffering" jika MPD diam saja.
+    setTimeout(function () { $('buffering').hidden = true; }, 5000);
+
+    dashPlayer.on(dashjs.MediaPlayer.events.ERROR, function (event) {
+      $('buffering').hidden = true;
+      var detail = '';
+      try {
+        detail = (event && event.error && event.error.message) || (event && event.message) || '';
+      } catch (e) { /* noop */ }
+
+      if (tryFallback(ch)) return; // mirror HLS lebih dulu
+
+      var msg = 'Gagal memutar DASH';
+      if (detail) msg += ': ' + String(detail).slice(0, 140);
+      msg += '. Bisa jadi DRM, CORS, token kedaluwarsa, atau server mati. ' +
+        'Coba mirror/VLC atau buka aplikasi resmi.';
+      showNotice(msg);
+    });
+  }
+
   function play(index, fromFallback) {
     var ch = channels[index];
     if (!ch) return;
@@ -289,20 +412,22 @@
     var url = playerURL(ch);
     log('play', ch.name, url);
 
-    if (/\.mpd(\?|$)/i.test(ch.url)) {
+    if (isDash(ch)) {
       if (!window.dashjs) {
         $('buffering').hidden = true;
-        showNotice('DASH tidak didukung browser ini.');
+        showNotice('DASH tidak didukung browser ini. Gunakan channel HLS atau aplikasi resmi.');
         return;
       }
-      dashPlayer = dashjs.MediaPlayer().create();
-      dashPlayer.initialize(video, url, false);
-      dashPlayer.on(dashjs.MediaPlayer.events.ERROR, function () {
-        $('buffering').hidden = true;
-        showNotice('Stream DASH gagal. Konten ini mungkin dilindungi DRM dan tidak bisa diputar di browser.');
+
+      // Jangan langsung menyalahkan DRM. Cek isi MPD-nya dulu.
+      showNotice('Mencoba stream DASH… jika tidak tampil, channel ini mungkin DRM atau source-nya bermasalah.', true);
+      checkDrm(ch).then(function (drm) {
+        if (drm && !clearKeys(ch)) {
+          if (!tryFallback(ch)) showNotice(drmNotice());
+          return;
+        }
+        startDash(ch, url);
       });
-      $('buffering').hidden = true;
-      showNotice('Stream DASH: jika tidak tampil, konten kemungkinan dilindungi DRM.', true);
       return;
     }
 
